@@ -45,6 +45,27 @@ export function requireLoopback(request: Request): boolean {
   return true;
 }
 
+/**
+ * Allows a request whose Origin, when the browser sends one, matches the host
+ * the request was addressed to. Browsers always send Origin on a cross-site
+ * POST, so a foreign Origin is refused (CSRF). Requests without an Origin
+ * (curl, server-side clients) carry no ambient cookie and are allowed.
+ */
+export function isSameOriginRequest(request: Request): boolean {
+  const origin = request.headers.get("origin");
+  if (!origin) {
+    return true;
+  }
+
+  try {
+    const originHost = new URL(origin).host.toLowerCase();
+    const host = (request.headers.get("host") ?? "").toLowerCase();
+    return originHost === host;
+  } catch {
+    return false;
+  }
+}
+
 export function rateLimit(
   key: string,
   limit: number = 100,

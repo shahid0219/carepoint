@@ -1,11 +1,14 @@
 import { json, errorJson, readJson, asString, asBool, asInt, asMultiline, asLines, isResponse } from "../http";
 import { getDb, exec, queryOne, queryMany } from "../db";
-import { requireLoopback } from "../guards";
+import { isSameOriginRequest, requireLoopback } from "../guards";
 import {
   fetchPublicAppointment,
   fetchDoctors,
+  fetchDoctor,
   fetchServices,
+  fetchService,
   fetchFaqs,
+  fetchFaq,
   fetchAdminStats,
   fetchAvailability,
 } from "../content";
@@ -20,7 +23,12 @@ export async function handleGet(request: Request): Promise<Response> {
   }
 
   // /api/appointments - list appointments with pagination
+  // The list carries patient contact details, so it stays admin-only.
   if (path === "/api/appointments") {
+    if (!requireLoopback(request)) {
+      return errorJson("Not found.", 404);
+    }
+
     const db = getDb();
     const page = asInt(url.searchParams.get("page") ?? "1");
     const pageSize = asInt(url.searchParams.get("pageSize") ?? "10");
@@ -53,8 +61,9 @@ export async function handleGet(request: Request): Promise<Response> {
 
   // /api/appointments/:reference - public appointment detail (no PII)
   if (path.startsWith("/api/appointments/")) {
-    const reference = path.slice("/api/appointments/".length);
-    return json(fetchPublicAppointment(reference));
+    const reference = path.slice("/api/appointments/".length).toUpperCase();
+    const appointment = await fetchPublicAppointment(reference);
+    return appointment ? json(appointment) : errorJson("Appointment not found.", 404);
   }
 
   // /api/doctors - list doctors
@@ -62,14 +71,32 @@ export async function handleGet(request: Request): Promise<Response> {
     return json(fetchDoctors());
   }
 
+  // /api/doctors/:id - single doctor
+  if (path.startsWith("/api/doctors/")) {
+    const doctor = await fetchDoctor(path.slice("/api/doctors/".length));
+    return doctor ? json(doctor) : errorJson("Doctor not found.", 404);
+  }
+
   // /api/services - list services
   if (path === "/api/services") {
     return json(fetchServices());
   }
 
+  // /api/services/:id - single service
+  if (path.startsWith("/api/services/")) {
+    const service = await fetchService(path.slice("/api/services/".length));
+    return service ? json(service) : errorJson("Service not found.", 404);
+  }
+
   // /api/faqs - list FAQs
   if (path === "/api/faqs") {
     return json(fetchFaqs());
+  }
+
+  // /api/faqs/:id - single FAQ
+  if (path.startsWith("/api/faqs/")) {
+    const faq = await fetchFaq(path.slice("/api/faqs/".length));
+    return faq ? json(faq) : errorJson("FAQ not found.", 404);
   }
 
   // /api/stats - clinic stats
@@ -96,11 +123,12 @@ export async function handlePost(request: Request): Promise<Response> {
   const url = new URL(request.url);
   const path = url.pathname;
 
-  // /api/appointments - create appointment (loopback only guard)
+  // /api/appointments - create appointment (public, same-origin only)
   if (path === "/api/appointments") {
-    // Guard: loopback only
-    if (!requireLoopback(request)) {
-      return errorJson("Admin access restricted to loopback/LAN.", 403);
+    // Public booking is open to the internet, but only from this site's own
+    // origin, so no other website can post bookings on a visitor's behalf.
+    if (!isSameOriginRequest(request)) {
+      return errorJson("Cross-origin booking requests are not allowed.", 403);
     }
 
     const body = await readJson(request);
@@ -109,12 +137,12 @@ export async function handlePost(request: Request): Promise<Response> {
       return errorJson("Invalid JSON body.", 400);
     }
 
-    const doctorId = asString(body.doctorId);
-    const serviceId = asString(body.serviceId);
-    const patientName = asString(body.patientName);
-    const patientPhone = asString(body.patientPhone);
-    const date = asString(body.date);
-    const time = asString(body.time);
+    const doctorId = asString(body.doctorId).slice(0, 64);
+    const serviceId = asString(body.serviceId).slice(0, 64);
+    const patientName = asString(body.patientName).replace(/\s+/g, " ").trim().slice(0, 120);
+    const patientPhone = asString(body.patientPhone).trim().slice(0, 40);
+    const date = asString(body.date).slice(0, 10);
+    const time = asString(body.time).slice(0, 5);
 
     if (!doctorId || !patientName || !date || !time) {
       return errorJson(

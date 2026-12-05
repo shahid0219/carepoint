@@ -46,10 +46,14 @@ export function migrate(): void {
 import path from "node:path";
 import Database from "bun:sqlite";
 
-const DB_PATH = path.join(import.meta.dirname, "..", "data", "carepoint.db");
-const BACKUP_DIR = path.join(import.meta.dirname, "..", "data", "backups");
+const DATA_DIR = process.env.CAREPOINT_DATA_DIR ?? path.join(import.meta.dirname, "..", "data");
+const DB_PATH = path.join(DATA_DIR, "carepoint.db");
+const BACKUP_DIR = path.join(DATA_DIR, "backups");
 
 export function ensureBackupDb(): string {
+  // A fresh host (or a freshly mounted disk) may not have the data directory yet.
+  fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
+
   if (!fs.existsSync(DB_PATH)) {
     console.warn("⚠️ No existing DB found; skipping backup.");
     return "";

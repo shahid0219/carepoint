@@ -1,0 +1,27 @@
+# Render blueprint for CarePoint.
+# The SQLite database lives on the attached disk, so the service needs a paid
+# instance type: Render's free tier has no disks and its filesystem is ephemeral.
+services:
+  - type: web
+    name: carepoint
+    runtime: bun
+    plan: starter            # $7/month; required for a persistent disk
+    region: singapore
+    branch: main
+    buildCommand: bun install --frozen-lockfile && bun run build
+    startCommand: bun run start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: BUN_VERSION
+        value: 1.4.2         # matches the version this repo was built with
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0       # Render's router reaches the app through this
+      - key: CAREPOINT_DATA_DIR
+        value: /var/data     # same path as the mounted disk below
+    disk:
+      name: carepoint-data
+      mountPath: /var/data   # $0.25/GB per month; 1 GB is plenty for SQLite
+      sizeGB: 1

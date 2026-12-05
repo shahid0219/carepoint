@@ -1,11 +1,16 @@
 import Database from "bun:sqlite";
 import type { Database as DbType } from "bun:sqlite";
+import { join } from "node:path";
 
 let db: DbType | null = null;
 
+// A host mounts its persistent disk and points CAREPOINT_DATA_DIR at it.
+export const DATA_DIR = process.env.CAREPOINT_DATA_DIR ?? join(import.meta.dirname, "..", "data");
+export const DB_PATH = join(DATA_DIR, "carepoint.db");
+
 export function getDb(): DbType {
   if (!db) {
-    const dbPath = import.meta.dirname + "/../data/carepoint.db";
+    const dbPath = DB_PATH;
     db = new Database(dbPath, { create: true });
     console.log(`📦 DB initialized at: ${dbPath}`);
   }

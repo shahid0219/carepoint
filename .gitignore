@@ -1,6 +1,7 @@
 node_modules
 dist
-data
+# Root-only: the SQLite folder. A bare "data" would also ignore src/data/.
+/data
 *.local
 .DS_Store
 

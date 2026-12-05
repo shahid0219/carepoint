@@ -19,14 +19,18 @@ import { handlePost as handleAdminPost } from "./routes/admin";
 import { handlePut as handleAdminPut } from "./routes/admin";
 import { handleAdminDelete } from "./routes/admin";
 import { migrate } from "./migrations";
-import { getDb, closeDb } from "./db";
-import { errorJson } from "./http";
+import { getDb, queryOne } from "./db";
+import { errorJson, json } from "./http";
 import { requireLoopback } from "./guards";
 
 // Run migrations on startup
 migrate();
 
-const DB = getDb();
+// Open the database once during startup so a bad path fails fast.
+getDb();
+
+const PORT = Number(process.env.PORT ?? process.env.CAREPOINT_PORT ?? 3000);
+const HOSTNAME = process.env.HOST ?? "127.0.0.1";
 
 // Define routes
 const routes: Record<string, (request: Request) => Response | Promise<Response>> = {
@@ -84,22 +88,39 @@ const deleteRoutes: Record<string, (request: Request) => Response | Promise<Resp
 const DIST_DIR = resolve(import.meta.dirname, "../dist");
 
 serve({
-  // Bind to loopback only: the admin API and every mutation rely on it.
-  hostname: process.env.HOST ?? "127.0.0.1",
-  port: Number(process.env.CAREPOINT_PORT ?? 3000),
+  // Loopback by default; a hosting platform sets HOST=0.0.0.0.
+  hostname: HOSTNAME,
+  // Hosts inject PORT; CAREPOINT_PORT stays supported for local runs.
+  port: PORT,
 
   async fetch(request) {
     const url = new URL(request.url);
     const path = url.pathname.toLowerCase();
 
-    // Admin guard check for all non-GET requests
-    if (request.method !== "GET" && request.method !== "HEAD") {
-      // Check loopback for admin and mutating routes
+    // Health probe for the hosting platform (no auth, no database writes).
+    if (path === "/api/health") {
+      let database = "ok";
+      try {
+        queryOne("SELECT 1 AS ok");
+      } catch {
+        database = "error";
+      }
+      return json(
+        {
+          status: database === "ok" ? "ok" : "degraded",
+          database,
+          uptimeSeconds: Math.round(process.uptime()),
+          timestamp: new Date().toISOString(),
+        },
+        database === "ok" ? 200 : 503,
+      );
+    }
+
+    // The admin surface is private: loopback only, for every method including
+    // GET, so nothing under /api/admin is reachable from the public internet.
+    if (path === "/api/admin" || path.startsWith("/api/admin/")) {
       if (!requireLoopback(request)) {
-        return new Response("Admin access restricted to loopback/LAN.", {
-          status: 403,
-          headers: { "Content-Type": "text/plain" },
-        });
+        return errorJson("Not found.", 404);
       }
     }
 
@@ -137,11 +158,21 @@ serve({
         }
       }
 
-      // GET handling - exact route match (and any real method that is not
-      // covered above, so a GET map entry is never used for a mutation).
-      if (routes[path]) {
+      // GET handling - exact route match first, then the collection prefixes
+      // whose handlers read the trailing id/reference themselves. (A GET map
+      // entry is never used for a mutation: POST/PUT/DELETE dispatch above.)
+      const getHandler =
+        routes[path] ??
+        (path.startsWith("/api/appointments/") ||
+        path.startsWith("/api/doctors/") ||
+        path.startsWith("/api/services/") ||
+        path.startsWith("/api/faqs/")
+          ? handlePublicGet
+          : undefined);
+
+      if (getHandler) {
         try {
-          return await routes[path](request);
+          return await getHandler(request);
         } catch (err) {
           console.error("Route handler error:", err);
           return errorJson("Internal server error.", 500);
@@ -172,12 +203,11 @@ serve({
     }
   },
 
-  // Allow loopback and localhost connections only
-  // This is enforced by the requireLoopback check in each handler
+  // The admin API is additionally loopback-guarded inside every admin handler.
 });
 
 // Start message
 console.log("🚀 CarePoint Server starting...");
 console.log(`📊 DB path: ${import.meta.dirname}/../data/carepoint.db`);
-console.log(`🔒 Loopback-only access enforced`);
-console.log(`🌐 Server running at http://127.0.0.1:3000`);
+console.log(`🔒 Admin API restricted to loopback`);
+console.log(`🌐 Server listening on http://${HOSTNAME}:${PORT}`);
