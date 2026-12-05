@@ -19,7 +19,7 @@ import { handlePost as handleAdminPost } from "./routes/admin";
 import { handlePut as handleAdminPut } from "./routes/admin";
 import { handleAdminDelete } from "./routes/admin";
 import { migrate } from "./migrations";
-import { getDb, queryOne } from "./db";
+import { DB_PATH, getDb, queryOne } from "./db";
 import { errorJson, json } from "./http";
 import { requireLoopback } from "./guards";
 
@@ -208,6 +208,6 @@ serve({
 
 // Start message
 console.log("🚀 CarePoint Server starting...");
-console.log(`📊 DB path: ${import.meta.dirname}/../data/carepoint.db`);
+console.log(`📊 DB path: ${DB_PATH}`);
 console.log(`🔒 Admin API restricted to loopback`);
 console.log(`🌐 Server listening on http://${HOSTNAME}:${PORT}`);
